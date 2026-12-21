@@ -26,6 +26,10 @@ const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 const ehObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const inteiro = (v, min, max) => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+const localOk = (v) => {
+  const m = typeof v === 'string' && /^(-?\d{1,2}\.\d{1,6}),(-?\d{1,3}\.\d{1,6})$/.exec(v);
+  return !!m && Math.abs(+m[1]) <= 90 && Math.abs(+m[2]) <= 180;
+};
 const emLista = (v, lista) => typeof v === 'string' && lista.indexOf(v) >= 0;
 const dataOk = (s) => typeof s === 'string' && s.length <= 40 && !isNaN(Date.parse(s));
 const so = (d, chaves) => Object.keys(d).every((k) => chaves.indexOf(k) >= 0);
@@ -73,9 +77,12 @@ export function validarDados(tipo, d) {
     if (d.origem !== undefined && !emLista(d.origem, ['sensor', 'dedo', 'nao_sei'])) return 'glicose: origem inválida';
   } else if (tipo === 'emergencia') {
     // Botão "Não estou bem" (só no celular da paciente): pediu ajuda ou avisou que está bem.
-    if (!so(d, ['estado', 'avisados'])) return 'emergência: campo não aceito';
+    if (!so(d, ['estado', 'avisados', 'local', 'precisao'])) return 'emergência: campo não aceito';
     if (!emLista(d.estado, ['pediu', 'bem'])) return 'emergência: estado inválido';
     if (d.avisados !== undefined && !inteiro(d.avisados, 0, 20)) return 'emergência: avisados inválido';
+    // localização do 🆘 ("lat,lon" com até 6 casas), só quando ela pediu ajuda
+    if (d.local !== undefined && (d.estado !== 'pediu' || !localOk(d.local))) return 'emergência: local inválido';
+    if (d.precisao !== undefined && (d.local === undefined || !inteiro(d.precisao, 0, 100000))) return 'emergência: precisão inválida';
   } else if (tipo === 'personalizado') {
     // Botão criado pela família: o esquema está no documento da família; aqui só a forma segura dos dados.
     if (typeof d.botao !== 'string' || !/^b-[a-z0-9]{6}$/.test(d.botao)) return 'botão inválido';
