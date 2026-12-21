@@ -164,9 +164,22 @@ class LogicaTest {
             assertTrue(t, t.length <= 160)
             assertTrue(t, t.all { it.code in 32..126 })
         }
-        assertEquals("Atlas Saude: EMERGENCIA. Ela apertou \"Nao estou bem\" as 14:32. Ligue para ela agora.", Mensagens.emergencia("14:32"))
+        assertEquals("Atlas Saude: EMERGENCIA as 14:32. Ela apertou \"Nao estou bem\": precisa de ajuda, venha ate ela. Ligue agora.", Mensagens.emergencia("14:32"))
         assertTrue(Emergencia.podePedir(0L, 5L))
         assertFalse(Emergencia.podePedir(1000L, 61_000L))
         assertTrue(Emergencia.podePedir(1000L, 121_000L))
+    }
+
+    @Test fun localizacaoDoPedido() {
+        assertTrue(Emergencia.localValido("-27.59487,-48.54822"))
+        for (r in listOf("91.0,0.0", "1,2", "-27.5,-48.5;x", "javascript:1", "", "1.0,200.0")) assertFalse(r, Emergencia.localValido(r))
+        val t = Mensagens.local("14:33", "-27.59487,-48.54822", 2500)
+        assertTrue(t, t.length <= 160 && t.all { it.code in 32..126 })
+        assertEquals("Atlas Saude: onde ela estava as 14:33 (~20 m): https://maps.google.com/?q=-27.59487,-48.54822",
+            Mensagens.local("14:33", "-27.59487,-48.54822", 20))
+        assertTrue(Emergencia.podeMandarLocal(1000L, 0L, 61_000L))
+        assertFalse("sem pedido", Emergencia.podeMandarLocal(0L, 0L, 5L))
+        assertFalse("depois de 10 min", Emergencia.podeMandarLocal(1000L, 0L, 1000L + 600_001L))
+        assertFalse("uma vez por pedido", Emergencia.podeMandarLocal(1000L, 2000L, 3000L))
     }
 }

@@ -11,7 +11,10 @@ import android.content.Intent
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import android.util.Base64
+import java.util.Locale
 import android.webkit.JavascriptInterface
 import android.widget.Toast
 import com.atlassolucoes.sentinela.logica.*
@@ -73,6 +76,70 @@ class Ponte(private val act: Activity) {
         if (pedido) a.emergenciaMs = agora
         return JSONObject().put("ok", true).put("avisados", tels.size).toString()
     }
+
+    /** 2º SMS do 🆘: onde ela estava ("lat,lon" que o site pegou do GPS). Só até 10 min depois de um pedido e uma vez por pedido. */
+    @JavascriptInterface fun enviarLocal(coords: String?, precisao: Int): String {
+        fun nao(m: String) = JSONObject().put("ok", false).put("motivo", m).toString()
+        if (!ok()) return nao("Não permitido.")
+        if (!Emergencia.localValido(coords)) return nao("Localização inválida.")
+        val a = Armazem(act)
+        val agora = System.currentTimeMillis()
+        if (!a.vigiaAtivo) return nao("O vigia está desligado neste celular.")
+        if (act.checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) return nao("O app está sem permissão de SMS.")
+        if (!Emergencia.podeMandarLocal(a.emergenciaMs, a.localMs, agora)) return nao("Só depois de um pedido de ajuda.")
+        val tels = a.config()?.telefonesAlerta().orEmpty()
+        if (tels.isEmpty()) return nao("Ninguém está marcado para receber os alertas.")
+        val msg = Mensagens.local(hora(agora), coords!!, precisao.coerceIn(0, 100_000))
+        tels.forEach { Sms.enviar(act.applicationContext, it, msg, contarNoTeto = false) }
+        a.localMs = agora
+        return JSONObject().put("ok", true).put("avisados", tels.size).toString()
+    }
+
+    /* ---------- Voz pelo Android (o WebView não tem a do navegador) ---------- */
+
+    /** Abre o "fale agora" do Google. A resposta volta ao site pelo evento 'atlasfala' (MainActivity). Devolve "ok" ou o motivo. */
+    @JavascriptInterface fun ouvir(): String {
+        if (!ok()) return "Não permitido."
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale o que quer anotar")
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        if (i.resolveActivity(act.packageManager) == null) return "Este celular não tem o reconhecimento de fala do Google. Use o microfone do teclado."
+        act.runOnUiThread { try { act.startActivityForResult(i, MainActivity.OUVIR) } catch (e: Exception) { } }
+        return "ok"
+    }
+
+    private var tts: TextToSpeech? = null
+    @Volatile private var ttsPronto = false
+    private var pendente: String? = null
+
+    /** Lê em voz alta (português do Brasil). A primeira fala espera o motor de voz ligar. */
+    @JavascriptInterface fun falar(texto: String?) {
+        if (!ok() || texto.isNullOrBlank()) return
+        val t = texto.take(1000)
+        act.runOnUiThread {
+            val m = tts
+            if (m != null && ttsPronto) { m.speak(t, TextToSpeech.QUEUE_FLUSH, null, "atlas"); return@runOnUiThread }
+            pendente = t
+            if (m == null) tts = TextToSpeech(act.applicationContext) { st ->
+                act.runOnUiThread {
+                    val r = if (st == TextToSpeech.SUCCESS) tts?.setLanguage(Locale("pt", "BR")) else null
+                    if (r == null || r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        // sem motor de voz em português: desliga e tenta de novo na próxima fala (não fica preso em "pendente")
+                        tts?.shutdown(); tts = null; pendente = null
+                        Toast.makeText(act, "Este celular está sem a voz em português (Configurações → Saída de texto para voz).", Toast.LENGTH_LONG).show()
+                        return@runOnUiThread
+                    }
+                    ttsPronto = true
+                    pendente?.let { tts?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "atlas") }
+                    pendente = null
+                }
+            }
+        }
+    }
+
+    fun desligar() { tts?.shutdown(); tts = null; ttsPronto = false }
 
     /** O diário recebeu configuração nova da família: o vigia busca na hora (não espera os 15 min). */
     @JavascriptInterface fun configMudou() {

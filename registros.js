@@ -70,7 +70,9 @@
     emergencia: { nome: 'Pedido de ajuda', icone: '🆘', pergunta: 'Pedido de ajuda (botão Não estou bem)', campos: [
       { id: 'estado', rotulo: 'O que aconteceu', curto: 'estado', tipo: 'escolha', obrigatorio: true,
         opcoes: [['pediu', 'Pediu ajuda: não está bem'], ['bem', 'Avisou que está bem agora']] },
-      { id: 'avisados', rotulo: 'Pessoas avisadas por SMS', curto: 'avisados', tipo: 'numero', min: 0, max: 20 }
+      { id: 'avisados', rotulo: 'Pessoas avisadas por SMS', curto: 'avisados', tipo: 'numero', min: 0, max: 20 },
+      { id: 'local', rotulo: 'Onde estava (latitude,longitude)', curto: 'local', tipo: 'texto' },
+      { id: 'precisao', rotulo: 'Precisão da localização (metros)', curto: 'precisão', tipo: 'numero', min: 0, max: 100000 }
     ] },
     insulina: { nome: 'Insulina', icone: '💉', pergunta: 'Anotar a insulina que foi aplicada (tudo opcional)', campos: [
       { id: 'qual', rotulo: 'Qual insulina?', tipo: 'lista' },

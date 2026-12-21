@@ -1,6 +1,11 @@
 package com.atlassolucoes.sentinela
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
+import android.webkit.GeolocationPermissions
+import org.json.JSONObject
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -21,6 +26,7 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var ponte: Ponte
     private var escolha: ValueCallback<Array<Uri>>? = null
+    private var pedidoLocal: Pair<String, GeolocationPermissions.Callback>? = null
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,6 +78,14 @@ class MainActivity : Activity() {
                 return try { startActivityForResult(p.createIntent(), ESCOLHER); true }
                 catch (e: Exception) { escolha = null; false }
             }
+            // Localização (depois do 🆘): só para o nosso site, e pede a permissão do Android na hora.
+            override fun onGeolocationPermissionsShowPrompt(origem: String, cb: GeolocationPermissions.Callback) {
+                if (origem.trimEnd('/') != PonteRegras.SITE.removeSuffix("/diario-saude/") || !PonteRegras.origemPermitida(ponte.urlAtual)) { cb.invoke(origem, false, false); return }
+                if (temLocal()) { cb.invoke(origem, true, false); return }
+                pedidoLocal?.let { (o, antigo) -> antigo.invoke(o, false, false) }
+                pedidoLocal = origem to cb
+                requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), LOCAL)
+            }
         }
 
         if (savedInstanceState != null) web.restoreState(savedInstanceState)
@@ -93,6 +107,16 @@ class MainActivity : Activity() {
 
     override fun onPause() { web.onPause(); super.onPause() }
 
+    override fun onDestroy() { ponte.desligar(); super.onDestroy() }
+
+    private fun temLocal() = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+        checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == LOCAL) { pedidoLocal?.let { (o, cb) -> cb.invoke(o, temLocal(), false) }; pedidoLocal = null }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); web.saveState(outState) }
 
     @Deprecated("Activity simples")
@@ -100,6 +124,14 @@ class MainActivity : Activity() {
         if (requestCode == ESCOLHER) {
             escolha?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
             escolha = null
+            return
+        }
+        if (requestCode == OUVIR) {
+            if (!PonteRegras.origemPermitida(ponte.urlAtual)) return
+            val texto = if (resultCode == RESULT_OK) data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null
+            val det = JSONObject().put("texto", texto ?: JSONObject.NULL)
+            if (texto == null) det.put("erro", "Não ouvi nada. Tente de novo.")
+            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('atlasfala',{detail:$det}))", null)
             return
         }
         super.onActivityResult(requestCode, resultCode, data)
@@ -112,6 +144,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val ESCOLHER = 7
+        const val OUVIR = 8
+        private const val LOCAL = 9
         const val ACAO_EMERGENCIA = "com.atlassolucoes.sentinela.EMERGENCIA"
         private val PAGINA_SEM_INTERNET = """
             <html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>

@@ -163,7 +163,10 @@ object Mensagens {
     fun teto(): String = "Atlas Saude: limite diario de SMS do Sentinela atingido. Os alarmes continuam no app Abbott. Abra o app."
     fun teste(): String = "Atlas Saude: teste do Sentinela. Se voce recebeu, esta tudo certo."
     /** Botão "Não estou bem" (celular da paciente). Mesmo texto do site (emergencia.js). */
-    fun emergencia(hora: String): String = "Atlas Saude: EMERGENCIA. Ela apertou \"Nao estou bem\" as $hora. Ligue para ela agora."
+    fun emergencia(hora: String): String = "Atlas Saude: EMERGENCIA as $hora. Ela apertou \"Nao estou bem\": precisa de ajuda, venha ate ela. Ligue agora."
+    /** 2º SMS do 🆘: onde ela estava (pedido do Daniel, 21/12). Mesmo texto do site (emergencia.js textoLocal). */
+    fun local(hora: String, coords: String, precisao: Int): String =
+        "Atlas Saude: onde ela estava as $hora" + (if (precisao > 0) " (~$precisao m)" else "") + ": https://maps.google.com/?q=$coords"
     fun estouBem(hora: String): String = "Atlas Saude: ela avisou que esta bem agora ($hora)."
 }
 
@@ -296,4 +299,16 @@ object PonteRegras {
 object Emergencia {
     const val ESPERA_MS = 120_000L
     fun podePedir(ultimoMs: Long, agoraMs: Long): Boolean = ultimoMs == 0L || agoraMs - ultimoMs >= ESPERA_MS
+
+    /** Localização só sai logo depois de um 🆘 (até 10 min) e uma vez por pedido: a ponte não vira rastreador por SMS. */
+    const val JANELA_LOCAL_MS = 600_000L
+    fun podeMandarLocal(pedidoMs: Long, localMs: Long, agoraMs: Long): Boolean =
+        pedidoMs > 0L && agoraMs - pedidoMs in 0..JANELA_LOCAL_MS && localMs < pedidoMs
+
+    private val LOCAL = Regex("^(-?\\d{1,2}\\.\\d{1,6}),(-?\\d{1,3}\\.\\d{1,6})$")
+    /** "lat,lon" que o site manda: só números, dentro do globo (vai para dentro de um SMS e de um link). */
+    fun localValido(c: String?): Boolean {
+        val m = LOCAL.matchEntire(c ?: return false) ?: return false
+        return Math.abs(m.groupValues[1].toDouble()) <= 90.0 && Math.abs(m.groupValues[2].toDouble()) <= 180.0
+    }
 }

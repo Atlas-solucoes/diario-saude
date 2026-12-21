@@ -7,7 +7,7 @@
   var F = DiarioFamilia;
   var store = DiarioDB.criarStore(DiarioDB.criarIndexedDB('diario-saude'));
   var tela = document.getElementById('tela');
-  var VERSAO_APP = '1.2 (app Android com vigia)';
+  var VERSAO_APP = '1.4 (voz no app e localização no 🆘)';
   var FOTO_LADO = 256;
   var FOTO_MAX = 40 * 1024;
   var DATA_URL = /^data:(image\/(?:jpeg|png|webp)|application\/pdf);base64,([A-Za-z0-9+\/=]+)$/;

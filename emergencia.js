@@ -32,17 +32,33 @@
 
   /* Situação de emergência de hoje: o último registro 'emergencia' de hoje (pediu ou bem), ou null. */
   function emergenciaDeHoje(registros, hoje, nomeDe) {
-    var ult = null;
+    var ult = null, loc = null;
     (registros || []).forEach(function (r) {
       if (!r || r.apagado || r.tipo !== 'emergencia' || !r.dataHora || diaLocal(r.dataHora) !== hoje) return;
+      // a localização vem num 2º registro 'pediu' com o campo local (o site antigo lê como pedido: erra para o lado seguro)
+      if (r.dados && r.dados.local) { if (!loc || r.dataHora > loc.dataHora) loc = r; return; }
       if (!ult || r.dataHora > ult.dataHora) ult = r;
     });
+    if (!ult) ult = loc; // só chegou a localização: ainda assim é um pedido de ajuda
     if (!ult) return null;
-    return { estado: ult.dados && ult.dados.estado, hora: horaLocal(ult.dataHora), quem: nomeDe(ult.anotadoPor || ult.pessoa) };
+    var sit = { estado: ult.dados && ult.dados.estado, hora: horaLocal(ult.dataHora), quem: nomeDe(ult.anotadoPor || ult.pessoa) };
+    // localização mandada depois do último pedido de ajuda (some quando ela avisa que está bem)
+    if (sit.estado === 'pediu' && loc && loc.dataHora >= ult.dataHora && loc.dados.local)
+      sit.local = { coords: loc.dados.local, hora: horaLocal(loc.dataHora), precisao: loc.dados.precisao };
+    return sit;
   }
 
-  /* Textos do SMS (sem acento, curtos, sem nome completo e sem localização: mesma regra do vigia). */
-  function textoPedido(hora) { return 'Atlas Saude: EMERGENCIA. Ela apertou "Nao estou bem" as ' + hora + '. Ligue para ela agora.'; }
+  /* Textos do SMS (sem acento, até 160, sem nome completo). A localização só vai no SMS seguinte ao 🆘 (pedido do Daniel, 21/12). */
+  function textoPedido(hora) { return 'Atlas Saude: EMERGENCIA as ' + hora + '. Ela apertou "Nao estou bem": precisa de ajuda, venha ate ela. Ligue agora.'; }
+  /* "lat,lon" com 5 casas (~1 m); null se o número não serve. */
+  function formatarLocal(lat, lon) {
+    if (typeof lat !== 'number' || typeof lon !== 'number' || !isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+    return lat.toFixed(5) + ',' + lon.toFixed(5);
+  }
+  function linkMapa(coords) { return 'https://maps.google.com/?q=' + coords; }
+  function textoLocal(hora, coords, precisao) {
+    return 'Atlas Saude: onde ela estava as ' + hora + (precisao ? ' (~' + precisao + ' m)' : '') + ': ' + linkMapa(coords);
+  }
   function textoBem(hora) { return 'Atlas Saude: ela avisou que esta bem agora (' + hora + ').'; }
 
   /* Link sms: com vários números e texto pronto (plano B quando o app Android não pode enviar sozinho). */
@@ -55,7 +71,7 @@
 
   var api = { SEGURAR_MS: SEGURAR_MS, CONTAGEM_S: CONTAGEM_S, ESPERA_MS: ESPERA_MS,
     chaveDoRegistro: chaveDoRegistro, sinaisDeHoje: sinaisDeHoje, emergenciaDeHoje: emergenciaDeHoje,
-    textoPedido: textoPedido, textoBem: textoBem, linkSms: linkSms, podePedir: podePedir };
+    textoPedido: textoPedido, textoBem: textoBem, formatarLocal: formatarLocal, linkMapa: linkMapa, textoLocal: textoLocal, linkSms: linkSms, podePedir: podePedir };
   if (typeof document === 'undefined') return api;
 
   /* ---------- telas (navegador) ---------- */
@@ -149,7 +165,28 @@
     }
     if (estado === 'pediu') marcarPedido();
     ctx.salvarRegistro({ estado: estado, avisados: avisados }, agora);
-    telaDepois(ctx, res, estado, hora, quem);
+    var capa = telaDepois(ctx, res, estado, hora, quem);
+    if (estado === 'pediu') mandarLocal(ctx, capa, quem);
+  }
+
+  /* Depois do 🆘: pega a localização (GPS funciona sem internet) e manda num 2º SMS. O 1º SMS nunca espera pelo GPS. */
+  function mandarLocal(ctx, capa, quem) {
+    var linha = el('p', '📍 Buscando onde você está…', { 'class': 'sos-motivo', role: 'status' });
+    capa.insertBefore(linha, capa.children[1] || null);
+    if (!navigator.geolocation) { linha.textContent = '📍 Este celular não informa a localização.'; return; }
+    navigator.geolocation.getCurrentPosition(function (p) {
+      var coords = formatarLocal(p.coords.latitude, p.coords.longitude);
+      if (!coords) { linha.textContent = '📍 Não deu para saber onde você está.'; return; }
+      var precisao = Math.min(100000, Math.round(p.coords.accuracy || 0)), agora = new Date().toISOString();
+      ctx.salvarRegistro({ estado: 'pediu', local: coords, precisao: precisao }, agora);
+      var n = root.AtlasNativo, r = null;
+      if (n && n.enviarLocal) { try { r = JSON.parse(n.enviarLocal(coords, precisao)); } catch (e) { r = null; } }
+      if (r && r.ok) { linha.textContent = '📍 Mandamos por SMS onde você está.'; return; }
+      linha.textContent = '📍 Achamos onde você está. Toque para mandar:';
+      if (quem.length) linha.appendChild(el('a', ' 📨 Mandar minha localização', { href: linkSms(quem.map(function (q) { return q.telefone; }),
+        textoLocal(horaLocal(agora), coords, precisao)), 'class': 'sos-ligar' }));
+    }, function () { linha.textContent = '📍 Não deu para pegar a localização (GPS desligado ou sem permissão).'; },
+    { enableHighAccuracy: true, timeout: 30000, maximumAge: 120000 });
   }
 
   /* Depois do pedido: quem foi avisado, ligar para cada um, "Estou bem agora". */
@@ -179,14 +216,17 @@
     fechar.addEventListener('click', function () { capa.remove(); if (ctx.aoFechar) ctx.aoFechar(); });
     capa.appendChild(fechar);
     document.body.appendChild(capa);
+    return capa;
   }
 
   /* Faixa no topo de TODOS os celulares quando houve pedido de ajuda hoje. */
   function faixaDeHoje(sit) {
     if (!sit) return null;
     var pediu = sit.estado === 'pediu';
-    return el('p', pediu ? '🆘 Hoje às ' + sit.hora + ': ' + sit.quem + ' pediu ajuda ("Não estou bem").'
+    var f = el('p', pediu ? '🆘 Hoje às ' + sit.hora + ': ' + sit.quem + ' pediu ajuda ("Não estou bem").'
       : '💚 Hoje às ' + sit.hora + ': ' + sit.quem + ' avisou que está bem.', { 'class': pediu ? 'sos-faixa' : 'sos-faixa ok', role: 'status' });
+    if (sit.local) f.appendChild(el('a', ' 📍 Ver no mapa (' + sit.local.hora + ')', { href: linkMapa(sit.local.coords), target: '_blank', rel: 'noopener' }));
+    return f;
   }
 
   api.blocoPaciente = blocoPaciente;

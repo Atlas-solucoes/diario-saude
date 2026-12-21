@@ -36,14 +36,17 @@
      Os dois começam DESLIGADOS. Falar para anotar usa o reconhecimento do navegador: no Chrome do Android
      o áudio vai para o Google transcrever (aviso na tela). Nada é salvo sem tocar em Salvar. */
   var CHAVE_VOZ = 'diario-saude-voz';
-  // Dentro do app Android (WebView) o reconhecimento de fala do navegador não funciona: usa o microfone do teclado.
-  var SR = window.AtlasNativo ? null : (window.SpeechRecognition || window.webkitSpeechRecognition || null);
-  var TEM_FALA = 'speechSynthesis' in window;
+  // Dentro do app Android (WebView) a fala do navegador não existe: o app novo empresta a do Android (ouvir/falar na ponte).
+  var NAT = window.AtlasNativo || null;
+  var NAT_OUVE = !!(NAT && NAT.ouvir), NAT_FALA = !!(NAT && NAT.falar);
+  var SR = NAT_OUVE ? 'nativo' : NAT ? null : (window.SpeechRecognition || window.webkitSpeechRecognition || null);
+  var TEM_FALA = NAT_FALA || (!NAT && 'speechSynthesis' in window);
   function lerVoz() { try { var v = JSON.parse(localStorage.getItem(CHAVE_VOZ) || '{}'); return { entrada: !!v.entrada, saida: !!v.saida }; } catch (e) { return { entrada: false, saida: false }; } }
   function gravarVoz(v) { try { localStorage.setItem(CHAVE_VOZ, JSON.stringify(v)); } catch (e) { dizer('Não deu para guardar o ajuste de voz.'); } }
 
   function falar(texto) {
     if (!TEM_FALA || !texto) return;
+    if (NAT_FALA) { try { NAT.falar(String(texto)); } catch (e) { /* sem voz */ } return; }
     try {
       speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(texto);
@@ -64,6 +67,7 @@
 
   function ouvirPorVoz(botao) {
     if (!SR) { dizer('Este navegador não reconhece fala. Use o microfone do teclado.'); return; }
+    if (SR === 'nativo') { ouvirNativo(botao); return; }
     var rec = new SR();
     rec.lang = 'pt-BR'; rec.interimResults = false; rec.maxAlternatives = 1;
     var ouviu = false;
@@ -81,6 +85,22 @@
     };
     rec.onend = function () { botao.disabled = false; botao.textContent = '🎤 Falar para anotar'; if (!ouviu) falarSeLigado(statusEl.textContent); };
     try { rec.start(); } catch (e) { botao.disabled = false; botao.textContent = '🎤 Falar para anotar'; dizer('Não deu para abrir o microfone.'); }
+  }
+
+  /* App Android: abre o "fale agora" do Google; a resposta volta pelo evento 'atlasfala' (texto ou null). */
+  function ouvirNativo(botao) {
+    botao.disabled = true; botao.textContent = '🎙️ Ouvindo… pode falar';
+    function volta(ev) {
+      window.removeEventListener('atlasfala', volta);
+      botao.disabled = false; botao.textContent = '🎤 Falar para anotar';
+      var texto = ev.detail && ev.detail.texto;
+      if (texto) telaEntendi(DiarioVoz.interpretar(texto, { nomesInsulina: lerNomes() }));
+      else { dizer(ev.detail && ev.detail.erro || 'Não ouvi nada. Tente de novo.'); falarSeLigado(statusEl.textContent); }
+    }
+    window.addEventListener('atlasfala', volta);
+    var r = '';
+    try { r = NAT.ouvir(); } catch (e) { r = 'Não deu para abrir o microfone.'; }
+    if (r && r !== 'ok') volta({ detail: { erro: r } });
   }
 
   function blocoFalar() {
@@ -114,10 +134,10 @@
     }
     chave('Falar para anotar', 'O áudio da sua fala vai para o Google transformar em texto. Nada é salvo sem você tocar em Salvar.',
       v.entrada, function (on) { var x = lerVoz(); x.entrada = on; gravarVoz(x); telaInicio(); }, !!SR,
-      'Este navegador não reconhece fala. Use o microfone do teclado nos campos.');
+      NAT ? 'Atualize o app Atlas Saúde para anotar falando. Até lá, use o microfone do teclado nos campos.' : 'Este navegador não reconhece fala. Use o microfone do teclado nos campos.');
     chave('O app fala comigo', 'Lê em voz alta o que entendeu e o que foi anotado. Cuidado em lugar público: são dados de saúde.',
       v.saida, function (on) { var x = lerVoz(); x.saida = on; gravarVoz(x); if (on) falar('Pronto. Vou falar com você.'); }, TEM_FALA,
-      'Este navegador não tem voz.');
+      NAT ? 'Atualize o app Atlas Saúde para ele falar com você.' : 'Este navegador não tem voz.');
     return d;
   }
 

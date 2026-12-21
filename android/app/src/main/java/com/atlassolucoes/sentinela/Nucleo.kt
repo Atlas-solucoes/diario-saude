@@ -68,6 +68,7 @@ class Armazem(ctx: Context) {
     var pediuSms: Boolean get() = p.getBoolean("pediuSms", false); set(v) { p.edit().putBoolean("pediuSms", v).apply() }
     /** Último "Não estou bem" enviado (trava de 2 min) e quando a configuração chegou por último (mostrado no painel). */
     var emergenciaMs: Long get() = p.getLong("emergenciaMs", 0L); set(v) { p.edit().putLong("emergenciaMs", v).apply() }
+    var localMs: Long get() = p.getLong("localMs", 0L); set(v) { p.edit().putLong("localMs", v).apply() }
     var configMs: Long get() = p.getLong("configMs", 0L); set(v) { p.edit().putLong("configMs", v).apply() }
 
     fun config(): Config? = configJson?.let { LeitorConfig.ler(it) }
