@@ -47,7 +47,7 @@ jobs:
           test -n "$URL" || { echo "Não achei o endereço workers.dev do Worker de teste"; exit 1; }
           echo "API_TESTE=$URL" >> "$GITHUB_ENV"
       - name: Teste completo (2 celulares, convite, sync, conflito, foto, desconectar)
-        run: sleep 5 && node ../teste-real.mjs
+        run: sleep 30 && node ../teste-real.mjs # a versão nova (com o código sorteado) leva alguns segundos para chegar a todo o Cloudflare
       - name: Apagar os dados de teste
         if: always()
         env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}" }

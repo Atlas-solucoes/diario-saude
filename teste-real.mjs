@@ -7,14 +7,19 @@ const ORIGEM = 'https://atlas-solucoes.github.io';
 if (!API || !CODIGO) { console.error('Faltam API_TESTE ou CODIGO_TESTE'); process.exit(1); }
 
 let falhas = 0;
-function ok(cond, texto) { console.log((cond ? 'OK   ' : 'FALHA') + ' ' + texto); if (!cond) falhas++; }
+let ultima = null; // última resposta: na FALHA mostra o status e a mensagem de erro (nunca token nem código)
+function ok(cond, texto) {
+  const extra = !cond && ultima ? ' (HTTP ' + ultima.status + (ultima.corpo && ultima.corpo.erro ? ': ' + String(ultima.corpo.erro).slice(0, 120) : '') + ')' : '';
+  console.log((cond ? 'OK   ' : 'FALHA') + ' ' + texto + extra); if (!cond) falhas++;
+}
 async function chamar(caminho, corpo, token, metodo = 'POST', origem = ORIGEM) {
   const h = { 'Content-Type': 'application/json' };
   if (origem) h.Origin = origem;
   if (token) h.Authorization = 'Bearer ' + token;
   const r = await fetch(API + caminho, { method: metodo, headers: h, body: metodo === 'POST' ? JSON.stringify(corpo || {}) : undefined });
   let j = null; try { j = await r.json(); } catch (e) { j = null; }
-  return { status: r.status, corpo: j, h: r.headers };
+  ultima = { status: r.status, corpo: j, h: r.headers };
+  return ultima;
 }
 const agora = new Date().toISOString();
 const reg = (id, extra) => Object.assign({ id, tipo: 'sono', dataHora: agora, dados: {}, anotadoPor: 'mae', sobre: 'acompanhada',
